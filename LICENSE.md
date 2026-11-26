@@ -1,4 +1,4 @@
-# My English Proprietary Non-Commercial License
+# FlashCards Proprietary Non-Commercial License
 
 Copyright (c) 2026 lim0n4ikz. All rights reserved.
 
@@ -6,7 +6,7 @@ Copyright (c) 2026 lim0n4ikz. All rights reserved.
 
 For the purposes of this License:
 
-“Software” means the My English application, source code, compiled files, assets, documentation, and other materials distributed by the Copyright Holder under this License.
+“Software” means the FlashCards application, source code, compiled files, assets, documentation, and other materials distributed by the Copyright Holder under this License.
 
 “Copyright Holder” means lim0n4ikz.
 
@@ -120,7 +120,7 @@ You may not claim ownership or authorship of the original Software.
 
 ## 9. Name, Branding, and Trademarks
 
-This License does not grant permission to use the name “My English”, the “lim0n4ikz” name, logos, icons, artwork, trademarks, service marks, or other branding belonging to the Copyright Holder.
+This License does not grant permission to use the name “FlashCards”, the “lim0n4ikz” name, logos, icons, artwork, trademarks, service marks, or other branding belonging to the Copyright Holder.
 
 You may refer to the Software by its original name when accurately identifying the original, unmodified Software.
 
