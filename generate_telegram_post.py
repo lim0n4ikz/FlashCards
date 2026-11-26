@@ -125,7 +125,7 @@ def build_post(manifest, requested_version=None):
         [
             f"🔗 [Скачать FlashCards.]({download_url})",
             "",
-            "#**FlashCards** #**Android**",
+            "#**FlashCards**",
         ]
     )
     return "\n".join(lines)
