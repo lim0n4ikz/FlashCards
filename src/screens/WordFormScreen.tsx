@@ -6,6 +6,7 @@ import React, {
   useState,
 } from 'react';
 import {
+  Alert,
   KeyboardAvoidingView,
   Keyboard,
   Modal,
@@ -32,6 +33,10 @@ type WordFormRouteProp = RouteProp<
 >;
 type AddMode = 'single' | 'bulk';
 type BulkDelimiter = '-' | '=' | ':' | '|';
+type BulkVowelMaskMode = 'words' | 'phrases';
+
+const maskVowels = (word: string) =>
+  word.replace(/[aeiouаеёиоуыэюя]/gi, '_');
 
 export default function WordFormScreen() {
   const navigation = useNavigation();
@@ -91,6 +96,10 @@ export default function WordFormScreen() {
   );
   const [bulkDelimiter, setBulkDelimiter] =
     useState<BulkDelimiter>('-');
+  const [bulkVowelMaskEnabled, setBulkVowelMaskEnabled] =
+    useState(false);
+  const [bulkVowelMaskMode, setBulkVowelMaskMode] =
+    useState<BulkVowelMaskMode>('words');
   const [addMode, setAddMode] = useState<AddMode>('single');
   const [groupSearch, setGroupSearch] = useState('');
   const [newGroupName, setNewGroupName] = useState('');
@@ -160,38 +169,117 @@ export default function WordFormScreen() {
       '\\$&'
     );
 
-    return text
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean)
-      .flatMap((line) => {
-        const match = line.match(
+    const words: { english: string; russian: string }[] = [];
+    const invalidLines: string[] = [];
+
+    const lines =
+      bulkVowelMaskEnabled && bulkVowelMaskMode === 'phrases'
+        ? text.split(/[,\r\n]+/)
+        : text.split(/\r?\n/);
+
+    lines.forEach((rawLine) => {
+      const entries =
+        bulkVowelMaskEnabled && bulkVowelMaskMode === 'words'
+          ? rawLine.split(/[,\s]+/)
+          : [rawLine];
+
+      entries.forEach((rawEntry) => {
+        const entry = rawEntry.trim();
+
+        if (!entry) {
+          return;
+        }
+
+        if (bulkVowelMaskEnabled) {
+          const maskedQuestion = maskVowels(entry);
+
+          if (maskedQuestion === entry) {
+            invalidLines.push(entry);
+            return;
+          }
+
+          words.push({
+            english: maskedQuestion,
+            russian: entry,
+          });
+          return;
+        }
+
+        const match = entry.match(
           new RegExp(`^(.*?)\\s*${escapedDelimiter}\\s*(.*)$`)
         );
 
         if (!match?.[1]?.trim() || !match[2]?.trim()) {
-          return [];
+          invalidLines.push(entry);
+          return;
         }
 
-        return [
-          {
-            english: match[2].trim(),
-            russian: match[1].trim(),
-          },
-        ];
+        words.push({
+          english: match[1].trim(),
+          russian: match[2].trim(),
+        });
       });
+    });
+
+    return { words, invalidLines };
+  };
+
+  const addBulkWords = async (
+    words: { english: string; russian: string }[],
+    remainingLines: string[]
+  ) => {
+    for (const item of words) {
+      await addWord(item.english, item.russian, bulkGroupId);
+    }
+
+    setBulkWordsText(remainingLines.join('\n'));
   };
 
   const handleBulkAdd = async () => {
     const parsed = parseBulkWords(bulkWordsText);
 
-    for (const item of parsed) {
-      await addWord(item.english, item.russian, bulkGroupId);
+    if (parsed.words.length === 0 && parsed.invalidLines.length === 0) {
+      Alert.alert(
+        'Список пуст',
+        'Введите слова или фразы перед добавлением.'
+      );
+      return;
     }
 
-    if (parsed.length > 0) {
-      setBulkWordsText('');
+    if (parsed.invalidLines.length > 0) {
+      const hasValidWords = parsed.words.length > 0;
+      const invalidLineCount = parsed.invalidLines.length;
+
+      Alert.alert(
+        'Некорректные строки',
+        hasValidWords
+          ? bulkVowelMaskEnabled
+            ? `Не удалось создать карточки для элементов без распознанных гласных: ${invalidLineCount}. Исправьте список или добавьте остальные.`
+            : `Не удалось распознать строк: ${invalidLineCount}. Исправьте список или добавьте только корректные строки.`
+          : bulkVowelMaskEnabled
+            ? 'Не удалось найти гласные в словах. Проверьте список и попробуйте снова.'
+            : 'Не удалось распознать ни одной строки. Исправьте список и попробуйте снова.',
+        [
+          {
+            text: 'Исправить список',
+            style: 'cancel',
+            onPress: openBulkEditor,
+          },
+          ...(hasValidWords
+            ? [
+                {
+                  text: 'Добавить корректные',
+                  onPress: () =>
+                    addBulkWords(parsed.words, parsed.invalidLines),
+                },
+              ]
+            : []),
+        ]
+      );
+      return;
     }
+
+    await addBulkWords(parsed.words, []);
   };
 
   const openBulkEditor = () => {
@@ -222,6 +310,10 @@ export default function WordFormScreen() {
   }
 
   const isSingleFormMode = Boolean(editingWord) || addMode === 'single';
+  const trimmedAnswer = russian.trim();
+  const maskedAnswer = maskVowels(trimmedAnswer);
+  const canMaskAnswer =
+    trimmedAnswer.length > 0 && maskedAnswer !== trimmedAnswer;
 
   const canAdd =
     english.trim().length > 0 &&
@@ -458,6 +550,30 @@ export default function WordFormScreen() {
                 },
               ]}
             />
+            {!editingWord && (
+              <TouchableOpacity
+                disabled={!canMaskAnswer}
+                onPress={() => setEnglish(maskedAnswer)}
+                style={styles.maskVowelsButton}
+              >
+                <Text
+                  style={[
+                    styles.maskVowelsButtonText,
+                    {
+                      color: canMaskAnswer
+                        ? theme.primary
+                        : theme.secondaryText,
+                    },
+                  ]}
+                >
+                  {canMaskAnswer
+                    ? `Создать вопрос из ответа: ${maskedAnswer}`
+                    : trimmedAnswer
+                      ? 'В слове не найдены гласные'
+                      : 'Введите ответ, чтобы создать вопрос с пропусками'}
+                </Text>
+              </TouchableOpacity>
+            )}
             <TouchableOpacity
               style={[
                 styles.addButton,
@@ -569,41 +685,154 @@ export default function WordFormScreen() {
             </View>
 
             <View style={styles.inputHeader}>
-              <Text style={[styles.bulkHint, { color: theme.secondaryText }]}>Одна пара на строку</Text>
-              <View style={styles.delimiterPicker}>
-                <Text style={[styles.delimiterLabel, { color: theme.secondaryText }]}>Разделитель</Text>
-                <View style={styles.delimiterWrap}>
-                  {(['-', '=', ':', '|'] as const).map((delimiter) => {
-                    const isSelected = bulkDelimiter === delimiter;
+              <Text style={[styles.bulkHint, { color: theme.secondaryText }]}>
+                {bulkVowelMaskEnabled
+                  ? 'Одно полное слово на строку'
+                  : 'Одна пара на строку'}
+              </Text>
+              {!bulkVowelMaskEnabled && (
+                <View style={styles.delimiterPicker}>
+                  <Text style={[styles.delimiterLabel, { color: theme.secondaryText }]}>Разделитель</Text>
+                  <View style={styles.delimiterWrap}>
+                    {(['-', '=', ':', '|'] as const).map((delimiter) => {
+                      const isSelected = bulkDelimiter === delimiter;
 
-                    return (
-                      <TouchableOpacity
-                        key={delimiter}
-                        style={[
-                          styles.delimiterOption,
-                          {
-                            backgroundColor: isSelected ? theme.primary : theme.card,
-                            borderColor: isSelected ? theme.primary : theme.border,
-                          },
-                        ]}
-                        onPress={() => setBulkDelimiter(delimiter)}
-                      >
-                        <Text
+                      return (
+                        <TouchableOpacity
+                          key={delimiter}
                           style={[
-                            styles.delimiterText,
-                            { color: isSelected ? theme.primaryText : theme.text },
+                            styles.delimiterOption,
+                            {
+                              backgroundColor: isSelected ? theme.primary : theme.card,
+                              borderColor: isSelected ? theme.primary : theme.border,
+                            },
                           ]}
+                          onPress={() => setBulkDelimiter(delimiter)}
                         >
-                          {delimiter}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
+                          <Text
+                            style={[
+                              styles.delimiterText,
+                              { color: isSelected ? theme.primaryText : theme.text },
+                            ]}
+                          >
+                            {delimiter}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
                 </View>
-              </View>
+              )}
             </View>
+            <TouchableOpacity
+              onPress={() => {
+                const toggleMode = () =>
+                  setBulkVowelMaskEnabled((enabled) => !enabled);
+
+                if (!bulkWordsText.trim()) {
+                  toggleMode();
+                  return;
+                }
+
+                Alert.alert(
+                  'Изменить формат списка?',
+                  'Текст останется в поле ввода. После переключения каждая строка будет обрабатываться в новом формате.',
+                  [
+                    { text: 'Отмена', style: 'cancel' },
+                    { text: 'Продолжить', onPress: toggleMode },
+                  ]
+                );
+              }}
+              style={[
+                styles.bulkMaskToggle,
+                {
+                  backgroundColor: bulkVowelMaskEnabled
+                    ? theme.primary
+                    : theme.card,
+                  borderColor: bulkVowelMaskEnabled
+                    ? theme.primary
+                    : theme.border,
+                },
+              ]}
+            >
+              <Text
+                style={{
+                  color: bulkVowelMaskEnabled
+                    ? theme.primaryText
+                    : theme.text,
+                  fontWeight: '700',
+                }}
+              >
+                {bulkVowelMaskEnabled
+                  ? 'Пропуск гласных включен'
+                  : 'Создавать вопросы с пропущенными гласными'}
+              </Text>
+            </TouchableOpacity>
+            {bulkVowelMaskEnabled && (
+              <View style={styles.bulkMaskModes}>
+                {([
+                  ['words', 'Слова'],
+                  ['phrases', 'Фразы'],
+                ] as const).map(([mode, label]) => {
+                  const isSelected = bulkVowelMaskMode === mode;
+
+                  return (
+                    <TouchableOpacity
+                      key={mode}
+                      onPress={() => {
+                        const selectMode = () =>
+                          setBulkVowelMaskMode(mode);
+
+                        if (
+                          mode === bulkVowelMaskMode ||
+                          !bulkWordsText.trim()
+                        ) {
+                          selectMode();
+                          return;
+                        }
+
+                        Alert.alert(
+                          'Изменить способ разделения?',
+                          'Текст останется в поле ввода, но пробелы и запятые будут обрабатываться по новым правилам.',
+                          [
+                            { text: 'Отмена', style: 'cancel' },
+                            { text: 'Продолжить', onPress: selectMode },
+                          ]
+                        );
+                      }}
+                      style={[
+                        styles.bulkMaskModeOption,
+                        {
+                          backgroundColor: isSelected
+                            ? theme.primary
+                            : theme.card,
+                          borderColor: isSelected
+                            ? theme.primary
+                            : theme.border,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={{
+                          color: isSelected
+                            ? theme.primaryText
+                            : theme.text,
+                          fontWeight: '700',
+                        }}
+                      >
+                        {label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            )}
             <Text style={[styles.bulkHintExample, { color: theme.secondaryText }]}>
-              Пример: вопрос {bulkDelimiter} ответ
+              {bulkVowelMaskEnabled
+                ? bulkVowelMaskMode === 'words'
+                  ? 'Пробел, запятая или перенос создают отдельную карточку.'
+                  : 'Запятая или перенос разделяют фразы; пробелы сохраняются.'
+                : `Пример: вопрос ${bulkDelimiter} ответ`}
             </Text>
             <TouchableOpacity
               activeOpacity={0.8}
@@ -628,7 +857,11 @@ export default function WordFormScreen() {
                 ]}
               >
                 {bulkWordsText.trim() ||
-                  `Вопрос ${bulkDelimiter} ответ\nТермин ${bulkDelimiter} определение`}
+                  (bulkVowelMaskEnabled
+                    ? bulkVowelMaskMode === 'words'
+                      ? 'динамика, динамический'
+                      : 'cat dog, green apple'
+                    : `Вопрос ${bulkDelimiter} ответ\nТермин ${bulkDelimiter} определение`)}
               </Text>
               <Text style={[styles.bulkInputEditHint, { color: theme.primary }]}>
                 Нажмите, чтобы открыть редактор
@@ -690,11 +923,13 @@ export default function WordFormScreen() {
         >
           <KeyboardAvoidingView
             style={styles.bulkEditorKeyboardAvoiding}
-            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           >
             <View style={styles.bulkEditorHeader}>
               <Text style={[styles.bulkEditorTitle, { color: theme.text }]}>
-                Список слов
+                {bulkVowelMaskEnabled
+                  ? 'Слова с пропусками гласных'
+                  : 'Список слов'}
               </Text>
               <TouchableOpacity
                 onPress={closeBulkEditor}
@@ -717,7 +952,13 @@ export default function WordFormScreen() {
               autoFocus
               value={bulkWordsText}
               onChangeText={setBulkWordsText}
-              placeholder={`Вопрос ${bulkDelimiter} ответ\nТермин ${bulkDelimiter} определение`}
+              placeholder={
+                bulkVowelMaskEnabled
+                  ? bulkVowelMaskMode === 'words'
+                    ? 'динамика, динамический'
+                    : 'cat dog, green apple'
+                  : `Вопрос ${bulkDelimiter} ответ\nТермин ${bulkDelimiter} определение`
+              }
               placeholderTextColor={theme.secondaryText}
               multiline
               scrollEnabled
@@ -850,6 +1091,42 @@ const styles = StyleSheet.create({
 
   bulkWrap: {
     marginTop: 0,
+  },
+
+  maskVowelsButton: {
+    marginTop: -8,
+    marginBottom: 8,
+    paddingVertical: 8,
+  },
+
+  maskVowelsButtonText: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+
+  bulkMaskToggle: {
+    alignSelf: 'flex-start',
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    marginTop: 8,
+  },
+
+  bulkMaskModes: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 8,
+  },
+
+  bulkMaskModeOption: {
+    flex: 1,
+    minHeight: 40,
+    borderWidth: 1,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 10,
   },
 
   delimiterWrap: {

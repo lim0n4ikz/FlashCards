@@ -38,6 +38,7 @@ export default function WordsScreen() {
   const [visibleWordsLimit, setVisibleWordsLimit] =
     useState(WORDS_PREVIEW_LIMIT);
   const [showAllGroups, setShowAllGroups] = useState(false);
+  const [isReorderingGroups, setIsReorderingGroups] = useState(false);
   const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
   const [editingGroupName, setEditingGroupName] = useState('');
   const [selectedWordIds, setSelectedWordIds] = useState<string[]>([]);
@@ -53,6 +54,7 @@ export default function WordsScreen() {
     activeProfile,
     activeProfileWords,
     activeProfileWordGroups,
+    moveWordGroup,
     editWordGroup,
     deleteWordGroup,
     deleteWordsByGroup,
@@ -112,12 +114,15 @@ export default function WordsScreen() {
   }, [filter, search, focusedGroupId, ungroupedOnly]);
 
   useEffect(() => {
-    setShowAllGroups(false);
-  }, [groupSearch]);
+    if (!isReorderingGroups) {
+      setShowAllGroups(false);
+    }
+  }, [groupSearch, isReorderingGroups]);
 
   useFocusEffect(
     React.useCallback(() => {
       setShowAllGroups(false);
+      setIsReorderingGroups(false);
 
       return () => {
         setShowAllGroups(false);
@@ -150,6 +155,20 @@ export default function WordsScreen() {
   const ungroupedWordsCount = activeProfileWords.filter(
     (word) => word.groupId === null
   ).length;
+
+  const toggleGroupReordering = () => {
+    if (isReorderingGroups) {
+      setIsReorderingGroups(false);
+      setShowAllGroups(false);
+      return;
+    }
+
+    setGroupSearch('');
+    setEditingGroupId(null);
+    setEditingGroupName('');
+    setShowAllGroups(true);
+    setIsReorderingGroups(true);
+  };
 
   const toggleWordSelection = (wordId: string) => {
     setSelectedWordIds((current) =>
@@ -221,26 +240,57 @@ export default function WordsScreen() {
 
         {activeProfileWordGroups.length > 0 && (
           <View style={styles.groupList}>
-            <TextInput
-              value={groupSearch}
-              onChangeText={setGroupSearch}
-              placeholder="Поиск групп"
-              placeholderTextColor={theme.secondaryText}
+            <TouchableOpacity
+              onPress={toggleGroupReordering}
               style={[
-                styles.groupSearchInput,
+                styles.reorderGroupsButton,
                 {
-                  color: theme.text,
                   backgroundColor: theme.card,
                   borderColor: theme.border,
                 },
               ]}
-            />
+            >
+              <Text
+                style={[
+                  styles.reorderGroupsButtonText,
+                  { color: theme.primary },
+                ]}
+              >
+                {isReorderingGroups ? 'Готово' : 'Изменить порядок групп'}
+              </Text>
+            </TouchableOpacity>
+            {isReorderingGroups ? (
+              <Text style={[styles.groupOrderHint, { color: theme.secondaryText }]}>
+                Перемещайте группы стрелками. Порядок сохранится автоматически.
+              </Text>
+            ) : (
+              <TextInput
+                value={groupSearch}
+                onChangeText={setGroupSearch}
+                placeholder="Поиск групп"
+                placeholderTextColor={theme.secondaryText}
+                style={[
+                  styles.groupSearchInput,
+                  {
+                    color: theme.text,
+                    backgroundColor: theme.card,
+                    borderColor: theme.border,
+                  },
+                ]}
+              />
+            )}
 
             {visibleGroups.map((group) => {
               const groupWordsCount = activeProfileWords.filter(
                 (word) => word.groupId === group.id
               ).length;
               const isEditing = editingGroupId === group.id;
+              const groupOrderIndex = activeProfileWordGroups.findIndex(
+                (item) => item.id === group.id
+              );
+              const canMoveGroupUp = groupOrderIndex > 0;
+              const canMoveGroupDown =
+                groupOrderIndex < activeProfileWordGroups.length - 1;
 
               return (
                 <View
@@ -303,6 +353,7 @@ export default function WordsScreen() {
                     <>
                       <TouchableOpacity
                         style={styles.groupInfo}
+                        disabled={isReorderingGroups}
                         onPress={() => {
                           setFocusedGroupId(group.id);
                           setUngroupedOnly(false);
@@ -318,77 +369,122 @@ export default function WordsScreen() {
                       </TouchableOpacity>
 
                       <View style={styles.groupActionsInline}>
-                        <TouchableOpacity
-                          onPress={() => {
-                            setEditingGroupId(group.id);
-                            setEditingGroupName(group.name);
-                          }}
-                        >
-                          <Text style={[styles.inlineAction, { color: theme.primary }]}>
-                            Переименовать
-                          </Text>
-                        </TouchableOpacity>
-
-                        <TouchableOpacity
-                          onPress={() => {
-                            Alert.alert(
-                              'Удалить группу?',
-                              `Группа «${group.name}» и все слова в ней будут удалены.`,
-                              [
-                                { text: 'Отмена', style: 'cancel' },
-                                {
-                                  text: 'Удалить',
-                                  style: 'destructive',
-                                  onPress: () => deleteWordGroup(group.id),
-                                },
-                              ]
-                            );
-                          }}
-                        >
-                          <Text style={[styles.inlineAction, { color: theme.danger }]}>
-                            Удалить
-                          </Text>
-                        </TouchableOpacity>
-
-                        <TouchableOpacity
-                          onPress={() => {
-                            if (groupWordsCount === 0) {
-                              return;
-                            }
-
-                            Alert.alert(
-                              'Удалить слова группы?',
-                              `Будут удалены все слова из группы «${group.name}». Сама группа останется.`,
-                              [
-                                {
-                                  text: 'Отмена',
-                                  style: 'cancel',
-                                },
-                                {
-                                  text: 'Удалить слова',
-                                  style: 'destructive',
-                                  onPress: async () => {
-                                    await deleteWordsByGroup(group.id);
-                                    setSelectedWordIds((current) =>
-                                      current.filter(
-                                        (wordId) =>
-                                          !activeProfileWords.some(
-                                            (word) =>
-                                              word.id === wordId &&
-                                              word.groupId === group.id
-                                          )
-                                      )
-                                    );
+                        {isReorderingGroups ? (
+                          <View style={styles.groupMoveActions}>
+                            <TouchableOpacity
+                              accessibilityLabel={`Переместить группу «${group.name}» вверх`}
+                              disabled={!canMoveGroupUp}
+                              onPress={() => moveWordGroup(group.id, 'up')}
+                              style={styles.groupMoveButton}
+                            >
+                              <Text
+                                style={[
+                                  styles.groupMoveButtonText,
+                                  {
+                                    color: canMoveGroupUp
+                                      ? theme.primary
+                                      : theme.secondaryText,
                                   },
-                                },
-                              ]
-                            );
-                          }}
-                        >
-                          <Text style={[styles.inlineAction, { color: theme.danger }]}>
-                            Очистить слова
-                          </Text>
-                        </TouchableOpacity>
+                                ]}
+                              >
+                                ↑
+                              </Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                              accessibilityLabel={`Переместить группу «${group.name}» вниз`}
+                              disabled={!canMoveGroupDown}
+                              onPress={() => moveWordGroup(group.id, 'down')}
+                              style={styles.groupMoveButton}
+                            >
+                              <Text
+                                style={[
+                                  styles.groupMoveButtonText,
+                                  {
+                                    color: canMoveGroupDown
+                                      ? theme.primary
+                                      : theme.secondaryText,
+                                  },
+                                ]}
+                              >
+                                ↓
+                              </Text>
+                            </TouchableOpacity>
+                          </View>
+                        ) : (
+                          <>
+                            <TouchableOpacity
+                              onPress={() => {
+                                setEditingGroupId(group.id);
+                                setEditingGroupName(group.name);
+                              }}
+                            >
+                              <Text style={[styles.inlineAction, { color: theme.primary }]}>
+                                Переименовать
+                              </Text>
+                            </TouchableOpacity>
+
+                            <TouchableOpacity
+                              onPress={() => {
+                                Alert.alert(
+                                  'Удалить группу?',
+                                  `Группа «${group.name}» и все слова в ней будут удалены.`,
+                                  [
+                                    { text: 'Отмена', style: 'cancel' },
+                                    {
+                                      text: 'Удалить',
+                                      style: 'destructive',
+                                      onPress: () => deleteWordGroup(group.id),
+                                    },
+                                  ]
+                                );
+                              }}
+                            >
+                              <Text style={[styles.inlineAction, { color: theme.danger }]}>
+                                Удалить
+                              </Text>
+                            </TouchableOpacity>
+
+                            <TouchableOpacity
+                              onPress={() => {
+                                if (groupWordsCount === 0) {
+                                  return;
+                                }
+
+                                Alert.alert(
+                                  'Удалить слова группы?',
+                                  `Будут удалены все слова из группы «${group.name}». Сама группа останется.`,
+                                  [
+                                    {
+                                      text: 'Отмена',
+                                      style: 'cancel',
+                                    },
+                                    {
+                                      text: 'Удалить слова',
+                                      style: 'destructive',
+                                      onPress: async () => {
+                                        await deleteWordsByGroup(group.id);
+                                        setSelectedWordIds((current) =>
+                                          current.filter(
+                                            (wordId) =>
+                                              !activeProfileWords.some(
+                                                (word) =>
+                                                  word.id === wordId &&
+                                                  word.groupId === group.id
+                                              )
+                                          )
+                                        );
+                                      },
+                                    },
+                                  ]
+                                );
+                              }}
+                            >
+                              <Text style={[styles.inlineAction, { color: theme.danger }]}>
+                                Очистить слова
+                              </Text>
+                            </TouchableOpacity>
+                          </>
+                        )}
                       </View>
                     </>
                   )}
@@ -400,7 +496,8 @@ export default function WordsScreen() {
                 Группы не найдены
               </Text>
             )}
-            {filteredGroups.length > GROUPS_PREVIEW_LIMIT && (
+            {!isReorderingGroups &&
+              filteredGroups.length > GROUPS_PREVIEW_LIMIT && (
               <TouchableOpacity
                 style={[
                   styles.showAllButton,
@@ -897,6 +994,22 @@ const styles = StyleSheet.create({
     gap: 10,
     marginBottom: 16,
   },
+  reorderGroupsButton: {
+    minHeight: 44,
+    borderWidth: 1,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  reorderGroupsButtonText: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  groupOrderHint: {
+    fontSize: 12,
+    textAlign: 'center',
+  },
   groupSearchInput: {
     minHeight: 44,
     borderWidth: 1,
@@ -948,6 +1061,20 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
     justifyContent: 'center',
     gap: 8,
+  },
+  groupMoveActions: {
+    flexDirection: 'row',
+    gap: 4,
+  },
+  groupMoveButton: {
+    minWidth: 32,
+    minHeight: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  groupMoveButtonText: {
+    fontSize: 20,
+    fontWeight: '700',
   },
   inlineAction: {
     fontSize: 12,

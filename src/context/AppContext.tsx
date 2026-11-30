@@ -41,6 +41,7 @@ interface AppContextValue {
   deleteProfile: (profileId: string) => Promise<void>;
 
   createWordGroup: (name: string) => Promise<string | null>;
+  moveWordGroup: (groupId: string, direction: 'up' | 'down') => Promise<void>;
   editWordGroup: (groupId: string, name: string) => Promise<void>;
   deleteWordGroup: (groupId: string) => Promise<void>;
   deleteWordsByGroup: (groupId: string) => Promise<void>;
@@ -274,14 +275,71 @@ export function AppProvider({
         createdAt: new Date().toISOString(),
       };
 
-      await updateData((current) => ({
-        ...current,
-        wordGroups: [...current.wordGroups, wordGroup],
-      }));
+      await updateData((current) => {
+        const firstProfileGroupIndex = current.wordGroups.findIndex(
+          (group) => group.profileId === wordGroup.profileId
+        );
+        const insertionIndex =
+          firstProfileGroupIndex === -1 ? 0 : firstProfileGroupIndex;
+        const wordGroups = [...current.wordGroups];
+        wordGroups.splice(insertionIndex, 0, wordGroup);
+
+        return {
+          ...current,
+          wordGroups,
+        };
+      });
 
       return wordGroup.id;
     },
     [data.activeProfileId, updateData]
+  );
+
+  const moveWordGroup = useCallback(
+    async (groupId: string, direction: 'up' | 'down') => {
+      await updateData((current) => {
+        const groupIndex = current.wordGroups.findIndex(
+          (group) => group.id === groupId
+        );
+
+        if (groupIndex === -1) {
+          return current;
+        }
+
+        const group = current.wordGroups[groupIndex];
+        const profileGroupIndices = current.wordGroups.reduce<number[]>(
+          (indices, candidate, index) => {
+            if (candidate.profileId === group.profileId) {
+              indices.push(index);
+            }
+
+            return indices;
+          },
+          []
+        );
+        const profileOrderIndex = profileGroupIndices.indexOf(groupIndex);
+        const targetIndex =
+          profileGroupIndices[
+            profileOrderIndex + (direction === 'up' ? -1 : 1)
+          ];
+
+        if (targetIndex === undefined) {
+          return current;
+        }
+
+        const wordGroups = [...current.wordGroups];
+        [wordGroups[groupIndex], wordGroups[targetIndex]] = [
+          wordGroups[targetIndex],
+          wordGroups[groupIndex],
+        ];
+
+        return {
+          ...current,
+          wordGroups,
+        };
+      });
+    },
+    [updateData]
   );
 
   const editWordGroup = useCallback(
@@ -637,9 +695,19 @@ export function AppProvider({
           newWords.push(newWord);
         });
 
+        const wordGroups = [...current.wordGroups];
+        const firstProfileGroupIndex = wordGroups.findIndex(
+          (group) => group.profileId === profileId
+        );
+        wordGroups.splice(
+          firstProfileGroupIndex === -1 ? 0 : firstProfileGroupIndex,
+          0,
+          ...newGroups
+        );
+
         return {
           ...current,
-          wordGroups: [...current.wordGroups, ...newGroups],
+          wordGroups,
           words: [
             ...current.words.map(
               (word) => updatedWordsById.get(word.id) ?? word
@@ -702,6 +770,7 @@ export function AppProvider({
       deleteProfile,
 
       createWordGroup,
+      moveWordGroup,
       editWordGroup,
       deleteWordGroup,
       deleteWordsByGroup,
@@ -736,6 +805,7 @@ export function AppProvider({
       selectProfile,
       deleteProfile,
       createWordGroup,
+      moveWordGroup,
       editWordGroup,
       deleteWordGroup,
       deleteWordsByGroup,

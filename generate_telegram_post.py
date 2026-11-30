@@ -131,6 +131,17 @@ def build_post(manifest, requested_version=None):
     return "\n".join(lines)
 
 
+def build_github_release_info(version):
+    return "\n".join(
+        [
+            f"Название апдейта: FlashCards v{version}",
+            f"Тег: FlashCards-v{version}",
+            "Описание приложения: That is a new version of my app for learning something.",
+            f"Название файла: FlashCards-v-{version}.apk",
+        ]
+    )
+
+
 def launch_gui(manifest, initial_version=None):
     from PySide6.QtGui import QKeySequence, QShortcut
     from PySide6.QtWidgets import (
@@ -142,6 +153,7 @@ def launch_gui(manifest, initial_version=None):
         QMainWindow,
         QMessageBox,
         QPushButton,
+        QTabWidget,
         QTextEdit,
         QVBoxLayout,
         QWidget,
@@ -164,7 +176,7 @@ def launch_gui(manifest, initial_version=None):
 
     application = QApplication.instance() or QApplication(sys.argv)
     window = QMainWindow()
-    window.setWindowTitle("Telegram — текст обновления")
+    window.setWindowTitle("FlashCards — генератор публикаций")
     window.setMinimumSize(680, 560)
     window.resize(820, 700)
     window.setStyleSheet(
@@ -209,6 +221,21 @@ def launch_gui(manifest, initial_version=None):
             selection-background-color: #267c52;
             border: 1px solid #344255;
         }
+        QTabWidget::pane {
+            border: 1px solid #344255;
+            border-radius: 8px;
+            top: -1px;
+        }
+        QTabBar::tab {
+            background: #0e141d;
+            color: #9eacbd;
+            border: 1px solid #344255;
+            padding: 8px 18px;
+        }
+        QTabBar::tab:selected {
+            background: #18212d;
+            color: #72dfa0;
+        }
         QPushButton#copyButton {
             background: #45d483;
             color: #07140c;
@@ -243,12 +270,12 @@ def launch_gui(manifest, initial_version=None):
 
     heading = QVBoxLayout()
     heading.setSpacing(5)
-    eyebrow = QLabel("FLASHCARDS  ·  TELEGRAM")
+    eyebrow = QLabel("FLASHCARDS  ·  RELEASES")
     eyebrow.setObjectName("eyebrow")
-    title = QLabel("Пост об обновлении")
+    title = QLabel("Материалы релиза")
     title.setObjectName("title")
     subtitle = QLabel(
-        "Выберите версию, проверьте готовый текст и скопируйте его в канал."
+        "Выберите версию и вкладку, проверьте текст и скопируйте его."
     )
     subtitle.setObjectName("subtitle")
     heading.addWidget(eyebrow)
@@ -285,7 +312,7 @@ def launch_gui(manifest, initial_version=None):
     preview_layout.setContentsMargins(18, 16, 18, 16)
     preview_layout.setSpacing(10)
     preview_header = QHBoxLayout()
-    preview_label = QLabel("ГОТОВЫЙ ТЕКСТ")
+    preview_label = QLabel("ПРЕДПРОСМОТР")
     preview_label.setObjectName("eyebrow")
     counter_label = QLabel()
     counter_label.setObjectName("counter")
@@ -294,29 +321,52 @@ def launch_gui(manifest, initial_version=None):
     preview_header.addWidget(counter_label)
     preview_layout.addLayout(preview_header)
 
-    post_preview = QTextEdit()
-    post_preview.setPlaceholderText("Текст поста появится здесь")
-    preview_layout.addWidget(post_preview, 1)
+    preview_tabs = QTabWidget()
+    telegram_preview = QTextEdit()
+    telegram_preview.setPlaceholderText("Текст поста для Telegram")
+    github_preview = QTextEdit()
+    github_preview.setPlaceholderText("Данные для публикации на GitHub")
+    preview_tabs.addTab(telegram_preview, "Telegram")
+    preview_tabs.addTab(github_preview, "GitHub")
+    preview_layout.addWidget(preview_tabs, 1)
     layout.addWidget(preview_card, 1)
 
     footer = QHBoxLayout()
     status_label = QLabel()
     status_label.setObjectName("status")
     footer.addWidget(status_label, 1)
-    copy_button = QPushButton("📋  Копировать готовый пост")
+    copy_button = QPushButton("📋  Копировать пост Telegram")
     copy_button.setObjectName("copyButton")
     footer.addWidget(copy_button)
     layout.addLayout(footer)
 
+    def active_preview():
+        return (
+            github_preview
+            if preview_tabs.currentWidget() is github_preview
+            else telegram_preview
+        )
+
+    def update_tab_controls(_index=None):
+        preview = active_preview()
+        counter_label.setText(f"{len(preview.toPlainText())} символов")
+        copy_button.setText(
+            "📋  Копировать данные GitHub"
+            if preview is github_preview
+            else "📋  Копировать пост Telegram"
+        )
+
     def update_preview(version):
         try:
-            post_preview.setPlainText(build_post(manifest, version))
+            telegram_preview.setPlainText(build_post(manifest, version))
+            github_preview.setPlainText(build_github_release_info(version))
             copy_button.setEnabled(True)
-            counter_label.setText(f"{len(post_preview.toPlainText())} символов")
+            update_tab_controls()
             latest_badge.setVisible(version == latest_version)
-            status_label.setText("Можно скопировать или отредактировать текст.")
+            status_label.setText("Можно скопировать или отредактировать выбранный текст.")
         except ValueError as error:
-            post_preview.clear()
+            telegram_preview.clear()
+            github_preview.clear()
             counter_label.clear()
             copy_button.setEnabled(False)
             status_label.clear()
@@ -324,12 +374,15 @@ def launch_gui(manifest, initial_version=None):
 
     def copy_post():
         try:
-            application.clipboard().setText(post_preview.toPlainText())
-            status_label.setText("✓  Готовый пост скопирован в буфер обмена.")
+            application.clipboard().setText(active_preview().toPlainText())
+            status_label.setText("✓  Содержимое вкладки скопировано в буфер обмена.")
         except RuntimeError as error:
             QMessageBox.critical(window, "Не удалось скопировать текст", str(error))
 
     version_picker.currentTextChanged.connect(update_preview)
+    preview_tabs.currentChanged.connect(update_tab_controls)
+    telegram_preview.textChanged.connect(update_tab_controls)
+    github_preview.textChanged.connect(update_tab_controls)
     copy_button.clicked.connect(copy_post)
     copy_shortcut = QShortcut(QKeySequence("Ctrl+Shift+C"), window)
     copy_shortcut.activated.connect(copy_post)
