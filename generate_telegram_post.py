@@ -123,7 +123,7 @@ def build_post(manifest, requested_version=None):
     )
     lines.extend(
         [
-            "🔗 [Ссылка на приложение.](https://lim0n4ikz.github.io/flashcards/)",
+            "🔗 [Ссылка на приложение.](https://lim0n4ikz.github.io/FlashCards/)",
             "",
             "#**FlashCards**",
         ]
